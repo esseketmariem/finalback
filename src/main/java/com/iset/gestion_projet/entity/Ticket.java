@@ -17,6 +17,7 @@ public class Ticket {
     private Long id;
 
     private String titre;
+    @Column(columnDefinition = "TEXT")
     private String description;
 
     @Enumerated(EnumType.STRING)

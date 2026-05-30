@@ -4,9 +4,11 @@ import com.iset.gestion_projet.DTOS.ChatMessageDTO;
 import com.iset.gestion_projet.DTOS.NotificationDTO;
 import com.iset.gestion_projet.Request.ChatMessageRequest;
 import com.iset.gestion_projet.entity.ChatMessage;
+import com.iset.gestion_projet.entity.Role;
 import com.iset.gestion_projet.entity.Ticket;
 import com.iset.gestion_projet.repository.ChatMessageRepository;
 import com.iset.gestion_projet.repository.TicketRepository;
+import com.iset.gestion_projet.repository.UserRepository;
 import com.iset.gestion_projet.service.NotificationService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
@@ -28,6 +30,7 @@ public class ChatController {
     private final TicketRepository      ticketRepository;
     private final SimpMessagingTemplate messagingTemplate;
     private final NotificationService   notificationService;
+    private final UserRepository        userRepository;
 
     @MessageMapping("/chat/{ticketId}")
     public void sendMessage(@DestinationVariable Long ticketId,
@@ -49,7 +52,7 @@ public class ChatController {
         messagingTemplate.convertAndSend("/topic/chat/" + ticketId, new ChatMessageDTO(msg));
 
         // ── Send notification to the other party ──────────────────────────
-        ticketRepository.findById(ticketId).ifPresent(ticket -> {
+        ticketRepository.findByIdWithUser(ticketId).ifPresent(ticket -> {
             List<Long> recipients = resolveRecipients(ticket, request.getSenderId());
 
             if (recipients.isEmpty()) {
@@ -102,19 +105,24 @@ public class ChatController {
     private List<Long> resolveRecipients(Ticket ticket, Long senderId) {
         List<Long> candidates = new ArrayList<>();
 
-        // Always consider the ticket creator (METIER)
+        // Toujours inclure le créateur du ticket (METIER)
         if (ticket.getCreatedBy() != null) {
             candidates.add(ticket.getCreatedBy().getId());
         }
 
-        // Also consider the assigned BA if set
+        // Toujours inclure le BA assigné
         if (ticket.getAssignedBaId() != null) {
             candidates.add(ticket.getAssignedBaId());
         }
 
-        // Never notify the sender about their own message
+        // Toujours inclure tous les ADMINs
+        userRepository.findByRole(Role.ADMIN)
+                .forEach(admin -> candidates.add(admin.getId()));
+
+        // Ne jamais notifier le sender lui-même
         candidates.removeIf(id -> id.equals(senderId));
 
-        return candidates;
+        // Dédoublonner
+        return candidates.stream().distinct().collect(Collectors.toList());
     }
 }

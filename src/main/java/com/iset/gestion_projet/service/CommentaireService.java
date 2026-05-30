@@ -31,7 +31,7 @@ public class CommentaireService {
     private final SimpMessagingTemplate messagingTemplate;
 
     // ✅ ADD COMMENT
-    @Transactional   // ← fixes LazyInitializationException on ticket.getCreatedBy()
+    @Transactional
     public CommentaireResponse addComment(Long ticketId, CommentaireRequest request) {
         Ticket ticket = ticketRepository.findById(ticketId)
                 .orElseThrow(() -> new RuntimeException("Ticket not found: " + ticketId));
@@ -47,7 +47,6 @@ public class CommentaireService {
 
         Commentaire saved = commentaireRepository.save(commentaire);
 
-        // Wrapped in try-catch so a notification failure never breaks the save
         try {
             sendCommentNotification(ticket, author, request.getCommentaire());
         } catch (Exception e) {
@@ -71,12 +70,10 @@ public class CommentaireService {
 
         List<Long> recipients = new ArrayList<>();
 
-        // Always notify the ticket creator
         if (ticket.getCreatedBy() != null) {
             recipients.add(ticket.getCreatedBy().getId());
         }
 
-        // Notify assigned BA if set, otherwise notify all Business Analysts
         if (ticket.getAssignedBaId() != null) {
             recipients.add(ticket.getAssignedBaId());
         } else {
@@ -84,7 +81,6 @@ public class CommentaireService {
                     .forEach(ba -> recipients.add(ba.getId()));
         }
 
-        // Never notify the person who wrote the comment
         recipients.removeIf(id -> id.equals(author.getId()));
 
         recipients.stream().distinct().forEach(recipientId -> {
@@ -133,10 +129,15 @@ public class CommentaireService {
     private CommentaireResponse mapToResponse(Commentaire c) {
         return CommentaireResponse.builder()
                 .id(c.getId())
-                .commentaire(c.getCommentaire())
+                // ✅ FIX: "commentaire" → "contenu"
+                .contenu(c.getCommentaire())
                 .ticketId(c.getTicket().getId())
                 .userId(c.getUser() != null ? c.getUser().getId() : null)
-                .nomAuteur(c.getUser() != null ? c.getUser().getNom() + " " + c.getUser().getPrenom() : "Inconnu")
+                // ✅ FIX: split nomAuteur → auteurPrenom + auteurNom
+                .auteurPrenom(c.getUser() != null ? c.getUser().getPrenom() : "Inconnu")
+                .auteurNom(c.getUser() != null ? c.getUser().getNom() : "")
+                // ✅ FIX: expose dateCreation
+                .dateCreation(c.getCreatedAt())
                 .build();
     }
 }
